@@ -18,8 +18,8 @@ android {
         applicationId = "ru.tusur.schedulewidget"
         minSdk = 23
         targetSdk = 35
-        versionCode = 26
-        versionName = "2.5.16"
+        versionCode = 27
+        versionName = "2.5.17"
     }
 
     if (!sharedKeystoreFile.isNullOrBlank()) {
