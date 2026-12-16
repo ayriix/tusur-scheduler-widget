@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Расписание ТУСУР</string>
-    <string name="widget_label">Расписание ТУСУР</string>
+    <string name="app_name">TUSUR Timetable</string>
+    <string name="widget_label">TUSUR Timetable</string>
     <string name="widget_description">Расписание занятий выбранной группы</string>
 </resources>

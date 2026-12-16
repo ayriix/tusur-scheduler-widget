@@ -7,5 +7,6 @@ data class Lesson(
     val room: String,
     val teacher: String,
     val note: String = "",
-    val type: String = "other"
+    val type: String = "other",
+    val subgroup: String = ""
 )

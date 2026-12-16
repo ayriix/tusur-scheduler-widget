@@ -129,7 +129,7 @@ object AppUpdateManager {
 
             return AvailableUpdate(
                 tagName = tag,
-                releaseName = release.optString("name").ifBlank { "Расписание ТУСУР $tag" },
+                releaseName = release.optString("name").ifBlank { "TUSUR Timetable $tag" },
                 releaseNotes = notes,
                 apkUrl = downloadUrl,
                 releasePageUrl = release.optString("html_url").ifBlank { RELEASES_URL },

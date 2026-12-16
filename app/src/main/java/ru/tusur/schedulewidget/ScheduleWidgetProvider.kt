@@ -138,6 +138,9 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 .build()
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setConstraints(connected)
+                .setInputData(androidx.work.workDataOf(
+                    RefreshWorker.KEY_FORCE_STATUS_REFRESH to now
+                ))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             val workManager = WorkManager.getInstance(context.applicationContext)
@@ -199,7 +202,8 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 val group = ScheduleStore.selectedGroup(appContext)
                 val day = ScheduleStore.selectedDate(appContext, widgetId)
                 val allLessons = ScheduleStore.load(appContext)
-                val dayLessons = allLessons.filter {
+                val dayStatus = ScheduleStore.loadDayStatuses(appContext).firstOrNull { it.date == day }
+                val dayLessons = if (dayStatus != null) emptyList() else allLessons.filter {
                     Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == day
                 }.sortedBy { it.start }
                 val options = manager.getAppWidgetOptions(widgetId)
@@ -221,6 +225,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                                 day = day,
                                 allLessons = allLessons,
                                 dayLessons = dayLessons,
+                                dayStatus = dayStatus,
                                 widgetWidthDp = size.width.toInt().coerceAtLeast(1),
                                 widgetHeightDp = size.height.toInt().coerceAtLeast(1)
                             )
@@ -248,6 +253,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         day = day,
                         allLessons = allLessons,
                         dayLessons = dayLessons,
+                        dayStatus = dayStatus,
                         widgetWidthDp = widgetWidthDp,
                         widgetHeightDp = widgetHeightDp
                     )
@@ -284,6 +290,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             day: LocalDate,
             allLessons: List<Lesson>,
             dayLessons: List<Lesson>,
+            dayStatus: ScheduleDayStatus?,
             widgetWidthDp: Int,
             widgetHeightDp: Int
         ): RemoteViews {
@@ -354,11 +361,21 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 setViewPadding(
                     R.id.widget_content,
                     dp(context, if (compactWidth) 7 else 10),
-                    dp(context, 9),
+                    dp(context, if (compactWidth) 9 else 11),
                     dp(context, if (compactWidth) 7 else 10),
                     dp(context, 3)
                 )
-                setViewPadding(R.id.widget_updated, 0, dp(context, 3), 0, 0)
+                setViewPadding(
+                    R.id.widget_updated,
+                    0,
+                    1,
+                    0,
+                    0
+                )
+                val arrowPadding = 4
+
+                setViewPadding(R.id.widget_previous, 0, 0, 0, arrowPadding)
+                setViewPadding(R.id.widget_next, 0, 0, 0, arrowPadding)
 
                 setOnClickPendingIntent(R.id.widget_root, activityIntent(context, widgetId))
                 setOnClickPendingIntent(
@@ -370,11 +387,20 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     broadcastIntent(context, widgetId, ACTION_DAY_NEXT, 2)
                 )
 
-                if (allLessons.isEmpty()) {
-                    setTextViewText(
-                        R.id.widget_empty,
+                if (dayStatus != null) {
+                    val emoji = when (dayStatus.type) {
+                        ScheduleDayStatus.HOLIDAY, ScheduleDayStatus.VACATION -> " 🥳"
+                        ScheduleDayStatus.EXAM_SESSION -> " 😰"
+                        else -> ""
+                    }
+                    setTextViewText(R.id.widget_empty, dayStatus.label + emoji)
+                } else if (allLessons.isEmpty()) {
+                    val emptyMessage = if (ScheduleStore.updatedAt(context) > 0L) {
+                        "Пока нет опубликованных занятий"
+                    } else {
                         ScheduleStore.error(context) ?: "Открой приложение и обнови расписание"
-                    )
+                    }
+                    setTextViewText(R.id.widget_empty, emptyMessage)
                 } else if (compactWidth) {
                     setTextViewText(R.id.widget_empty, "В этот день нет\nзанятий 🎉")
                 } else {
@@ -449,7 +475,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val start = timeFormatter.format(Instant.ofEpochMilli(lesson.start).atZone(zone))
             val end = timeFormatter.format(Instant.ofEpochMilli(lesson.end).atZone(zone))
             val title = displayTitle(lesson.title)
-            val room = if (compactWidth) LessonText.compactRoom(lesson.room) else LessonText.room(lesson.room)
+            val room = if (compactWidth) LessonText.compactRoom(lesson.room, lesson.subgroup) else LessonText.room(lesson.room, lesson.subgroup)
 
             // Use separate fixed-size XML layouts instead of RemoteViews sizing APIs
             // introduced in Android 12. This keeps the collection compatible with minSdk 23.
@@ -523,7 +549,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 val start = timeFormatter.format(Instant.ofEpochMilli(lesson.start).atZone(zone))
                 val end = timeFormatter.format(Instant.ofEpochMilli(lesson.end).atZone(zone))
                 val title = displayTitle(lesson.title)
-                val room = if (compactWidth) LessonText.compactRoom(lesson.room) else LessonText.room(lesson.room)
+                val room = if (compactWidth) LessonText.compactRoom(lesson.room, lesson.subgroup) else LessonText.room(lesson.room, lesson.subgroup)
 
                 views.setViewPadding(
                     ids.content,

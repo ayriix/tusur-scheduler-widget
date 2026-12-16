@@ -88,8 +88,8 @@ class AppearanceActivity : AppCompatActivity() {
         content.addView(
             AppUi.text(
                 this,
-                "Цвета и форма применяются сразу ко всем установленным виджетам.",
-                13f,
+                "Настройки применяются сразу ко всем виджетам.",
+                14f,
                 AppUi.muted
             )
         )
@@ -99,7 +99,7 @@ class AppearanceActivity : AppCompatActivity() {
         content.addView(AppUi.spacer(this, 9))
 
         // Контейнер предпросмотра
-        val previewContent = AppUi.column(this, 9)
+        val previewContent = AppUi.column(this, 11)
 
         // Заголовок: группа слева, дата справа
         val header = AppUi.row(this)
@@ -226,10 +226,15 @@ class AppearanceActivity : AppCompatActivity() {
             }
         }
 
-        radiusContent.addView(
-            radiusSlider,
-            LinearLayout.LayoutParams(-1, AppUi.dp(this, 44))
-        )
+        val sliderParams = LinearLayout.LayoutParams(
+            -1,
+            AppUi.dp(this, 44)
+        ).apply {
+            marginStart = -AppUi.dp(this@AppearanceActivity, 12)
+            marginEnd = -AppUi.dp(this@AppearanceActivity, 12)
+        }
+
+        radiusContent.addView(radiusSlider, sliderParams)
 
         val hints = AppUi.row(this)
 
@@ -250,7 +255,7 @@ class AppearanceActivity : AppCompatActivity() {
 
         addColorSection(
             content,
-            "ФОН ВИДЖЕТА",
+            "Фон виджета",
             "background",
             WidgetAppearance.background(this)
         )
@@ -259,7 +264,7 @@ class AppearanceActivity : AppCompatActivity() {
 
         addColorSection(
             content,
-            "ФОН ОБЫЧНЫХ ПАР",
+            "Фон обычных пар",
             "lesson",
             WidgetAppearance.lesson(this)
         )
@@ -268,13 +273,13 @@ class AppearanceActivity : AppCompatActivity() {
 
         addColorSection(
             content,
-            "ФОН ТЕКУЩЕЙ ПАРЫ",
+            "Фон текущей пары",
             "current",
             WidgetAppearance.current(this)
         )
 
-        // Сброс оформления
-        content.addView(AppUi.spacer(this, 23))
+        // Сброс оформления: use the same vertical rhythm and control height as other app buttons.
+        content.addView(AppUi.spacer(this, 18))
 
         val reset = MaterialButton(
             this,
@@ -283,6 +288,9 @@ class AppearanceActivity : AppCompatActivity() {
         ).apply {
             text = "Сбросить настройки"
             isAllCaps = false
+            insetTop = 0
+            insetBottom = 0
+            minimumHeight = AppUi.dp(this@AppearanceActivity, 48)
             setTextColor(AppUi.accent)
             strokeColor = android.content.res.ColorStateList.valueOf(
                 AppUi.outline
@@ -319,7 +327,7 @@ class AppearanceActivity : AppCompatActivity() {
 
         content.addView(
             reset,
-            LinearLayout.LayoutParams(-1, AppUi.dp(this, 48))
+            LinearLayout.LayoutParams(-1, AppUi.dp(this, 52))
         )
 
         scroll.addView(content)
@@ -364,6 +372,8 @@ class AppearanceActivity : AppCompatActivity() {
             AppUi.text(this, start, 11f, AppUi.muted)
         )
 
+        timeColumn.addView(AppUi.spacer(this, 8))
+
         timeColumn.addView(
             AppUi.text(this, end, 11f, AppUi.muted)
         )
@@ -395,12 +405,27 @@ class AppearanceActivity : AppCompatActivity() {
         )
 
         lessonContent.addView(title)
+        lessonContent.addView(AppUi.spacer(this, 8))
         lessonContent.addView(info)
 
         row.addView(
             lessonContent,
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+        if (isCurrent) {
+            val tag = AppUi.text(
+                this,
+                "СЕЙЧАС",
+                10f,
+                AppUi.accent,
+                true
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                letterSpacing = 0.04f
+            }
+
+            row.addView(tag)
+        }
 
         val card = AppUi.card(this, row, 12).apply {
             strokeWidth = AppUi.dp(this@AppearanceActivity, 2)
@@ -489,6 +514,8 @@ class AppearanceActivity : AppCompatActivity() {
         ).apply {
             text = "Изменить"
             isAllCaps = false
+            insetTop = 0
+            insetBottom = 0
             setTextColor(AppUi.accent)
             strokeColor = android.content.res.ColorStateList.valueOf(
                 AppUi.outline
@@ -496,14 +523,23 @@ class AppearanceActivity : AppCompatActivity() {
 
             setOnClickListener {
                 showColorEditor(
-                    title.lowercase(Locale.forLanguageTag("ru")),
+                    title.replaceFirstChar{
+                        it.titlecase(Locale.forLanguageTag("ru"))
+                    },
                     colorFor(key),
                     key
                 )
             }
         }
 
-        inner.addView(pick)
+        inner.addView(
+            pick,
+            LinearLayout.LayoutParams(
+                0,
+                AppUi.dp(this, 44),
+                0.65f
+            )
+        )
 
         val card = AppUi.card(this, inner, 16)
 
@@ -542,7 +578,7 @@ class AppearanceActivity : AppCompatActivity() {
         content.addView(AppUi.spacer(this, 12))
 
         val inputLayout = TextInputLayout(this).apply {
-            hint = "HEX · например #4169E1"
+            hint = "например #4169E1"
             boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
         }
 
@@ -662,7 +698,7 @@ class AppearanceActivity : AppCompatActivity() {
         })
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Цвет: $label")
+            .setTitle("$label")
             .setView(content)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Применить", null)
@@ -678,7 +714,7 @@ class AppearanceActivity : AppCompatActivity() {
                 )
 
                 if (parsed == null) {
-                    inputLayout.error = "Введи цвет в формате #RRGGBB"
+                    inputLayout.error = "Введите цвет в формате #RRGGBB"
                 } else {
                     applyColor(key, parsed)
                     dialog.dismiss()

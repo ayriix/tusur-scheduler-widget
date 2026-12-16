@@ -47,6 +47,9 @@ object IcalParser {
                                 type = detectLessonType(listOf(
                                     fields["SUMMARY"], fields["DESCRIPTION"], fields["X-ALT-DESC"],
                                     fields["CATEGORIES"], fields["COMMENT"], fields["CLASS"]
+                                ).filterNotNull().joinToString(" ").unescapeIcs()),
+                                subgroup = detectSubgroup(listOf(
+                                    fields["DESCRIPTION"], fields["COMMENT"], fields["SUMMARY"], fields["X-ALT-DESC"]
                                 ).filterNotNull().joinToString(" ").unescapeIcs())
                             )
                         }
@@ -71,6 +74,12 @@ object IcalParser {
     }
 
     private fun detectLessonType(source: String): String = LessonTypeStyle.normalize(source)
+
+    /** TUSUR publishes subgroup membership in the lesson comment/description tooltip. */
+    private fun detectSubgroup(source: String): String {
+        val match = Regex("(?i)подгруппа\\s*([а-яa-z])").find(source) ?: return ""
+        return match.groupValues[1].lowercase(Locale.ROOT)
+    }
 
     private fun parseDate(value: String?, parameters: String?): Instant? {
         if (value.isNullOrBlank()) return null

@@ -1,6 +1,8 @@
 package ru.tusur.schedulewidget
 
 import android.app.PendingIntent
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -35,9 +37,9 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
     companion object {
         // Adjust these three values to fine-tune the refresh and add-widget controls.
-        private const val REFRESH_BUTTON_SIZE_DP = 44
-        private const val REFRESH_ICON_PADDING_DP = 10
-        private const val ADD_ICON_SIZE_DP = 18
+        private const val REFRESH_BUTTON_SIZE_DP = 50
+        private const val REFRESH_ICON_PADDING_DP = 12
+        private const val ADD_ICON_SIZE_DP = 24
         private const val STATE_SELECTED_DATE = "selected_schedule_date"
     }
 
@@ -89,7 +91,8 @@ class MainActivity : AppCompatActivity() {
         val group = ScheduleStore.selectedGroup(this)
         val displayedDate = selectedDate
         val allLessons = ScheduleStore.load(this)
-        val lessonsToday = allLessons.filter {
+        val dayStatus = ScheduleStore.loadDayStatuses(this).firstOrNull { it.date == displayedDate }
+        val lessonsToday = if (dayStatus != null) emptyList() else allLessons.filter {
             Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == displayedDate
         }.sortedBy { it.start }
         val today = LocalDate.now(zone)
@@ -132,16 +135,18 @@ class MainActivity : AppCompatActivity() {
         scheduleContent.addView(countLabel)
         scheduleContent.addView(AppUi.spacer(this, 10))
 
-        if (lessonsToday.isEmpty()) {
+        if (dayStatus != null) {
+            scheduleContent.addView(specialDayCard(dayStatus))
+        } else if (lessonsToday.isEmpty()) {
             if (allLessons.isEmpty()) {
-                val errorContent = AppUi.column(this, 16)
-                errorContent.addView(AppUi.text(
-                    this,
-                    ScheduleStore.error(this) ?: "Расписание пока не загружено. Обнови данные.",
-                    13f,
-                    AppUi.muted
-                ))
-                scheduleContent.addView(AppUi.card(this, errorContent))
+                val message = if (ScheduleStore.updatedAt(this) > 0L) {
+                    "На сайте пока нет опубликованных занятий. Расписание появится здесь после обновления."
+                } else {
+                    ScheduleStore.error(this) ?: "Расписание пока не загружено. Обнови данные."
+                }
+                val emptyContent = AppUi.column(this, 16)
+                emptyContent.addView(AppUi.text(this, message, 13f, AppUi.muted))
+                scheduleContent.addView(AppUi.card(this, emptyContent))
             } else {
                 scheduleContent.addView(emptyDayCard())
             }
@@ -163,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         val actions = AppUi.row(this)
         val refresh = iconButton(R.drawable.ic_refresh_24, "Обновить расписание", iconPaddingDp = REFRESH_ICON_PADDING_DP) {
             ScheduleWidgetProvider.enqueueRefresh(this, true)
-            Toast.makeText(this, "Обновляю", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Обновляю...", Toast.LENGTH_SHORT).show()
         }
         actions.addView(refresh, LinearLayout.LayoutParams(AppUi.dp(this, REFRESH_BUTTON_SIZE_DP), AppUi.dp(this, REFRESH_BUTTON_SIZE_DP)))
         val openBrowser = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -173,7 +178,7 @@ class MainActivity : AppCompatActivity() {
             strokeColor = android.content.res.ColorStateList.valueOf(AppUi.outline)
             setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(group.browserUrl))) }
         }
-        val browserParams = LinearLayout.LayoutParams(0, AppUi.dp(this, 52), 1f).apply {
+        val browserParams = LinearLayout.LayoutParams(0, AppUi.dp(this, 58), 1f).apply {
             marginStart = AppUi.dp(this@MainActivity, 10)
         }
         actions.addView(openBrowser, browserParams)
@@ -239,7 +244,7 @@ class MainActivity : AppCompatActivity() {
         val powerManager = getSystemService(PowerManager::class.java)
         val batteryStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             powerManager?.isIgnoringBatteryOptimizations(packageName) != true) {
-            "Система может блокировать фоновую синхронизацию. Проверьте режим работы приложения в настройках батареи."
+            "Система может блокировать работу в фоне. Проверь режим работы приложения в настройках батареи."
         } else {
             "Для приложения не действуют стандартные ограничения оптимизации батареи."
         }
@@ -254,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             strokeColor = android.content.res.ColorStateList.valueOf(AppUi.outline)
             setOnClickListener { openBatterySettings() }
         }
-        batteryContent.addView(batteryButton, LinearLayout.LayoutParams(-1, AppUi.dp(this, 46)))
+        batteryContent.addView(batteryButton, LinearLayout.LayoutParams(-1, AppUi.dp(this, 48)))
         content.addView(AppUi.card(this, batteryContent))
 
         // App updates are independent from the schedule worker and widget refresh lifecycle.
@@ -288,7 +293,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateContent.addView(
             checkUpdatesButton,
-            LinearLayout.LayoutParams(-1, AppUi.dp(this, 46))
+            LinearLayout.LayoutParams(-1, AppUi.dp(this, 48))
         )
 
         content.addView(AppUi.card(this, updateContent))
@@ -398,21 +403,15 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val notes = update.releaseNotes.trim().take(420)
         val message = buildString {
-            append("Доступна новая версия ")
-            append(update.tagName.removePrefix("v"))
-            append(".")
             if (notes.isNotBlank()) {
-                append("\n\n")
                 append(notes)
             }
-            append("\n\n")
-            append("После загрузки откроется окно установки. Подтверди обновление там.")
         }
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Доступно обновление")
+            .setTitle("Доступно обновление ${update.tagName.removePrefix("v")}")
             .setMessage(message)
-            .setPositiveButton("Установить обновление") { _, _ -> downloadAndInstall(update) }
+            .setPositiveButton("Установить") { _, _ -> downloadAndInstall(update) }
             .setNegativeButton("Позже") { _, _ -> AppUpdateManager.markDismissed(this, update.tagName) }
             .show()
     }
@@ -427,7 +426,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, validationError, Toast.LENGTH_LONG).show()
                     return@downloadApk
                 }
-                Toast.makeText(this, "APK загружен и проверен. Подготавливаю установку…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "APK загружен и проверен.", Toast.LENGTH_SHORT).show()
                 installDownloadedApk(file)
             }.onFailure { error ->
                 Toast.makeText(
@@ -452,7 +451,7 @@ class MainActivity : AppCompatActivity() {
             )
             try {
                 startActivity(settingsIntent)
-                Toast.makeText(this, "Разреши установку приложений из этого источника, затем вернись сюда.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Разреши установку приложений из этого источника.", Toast.LENGTH_LONG).show()
             } catch (_: Exception) {
                 Toast.makeText(this, "Разреши установку APK в настройках приложения.", Toast.LENGTH_LONG).show()
             }
@@ -490,6 +489,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun specialDayCard(status: ScheduleDayStatus): FrameLayout {
+        val isExam = status.type == ScheduleDayStatus.EXAM_SESSION
+        val emoji = when (status.type) {
+            ScheduleDayStatus.HOLIDAY -> "🥳"
+            ScheduleDayStatus.VACATION -> "😌"
+            ScheduleDayStatus.EXAM_SESSION -> "😰"
+            else -> ""
+        }
+        val outer = FrameLayout(this).apply {
+            setPadding(AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2))
+        }
+        val gradient = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (isExam) intArrayOf(0xFFFF7777.toInt(), 0xFFE85D9E.toInt(), 0xFFFFA06A.toInt(), 0xFFFF7777.toInt())
+            else intArrayOf(0xFF72D6D0.toInt(), 0xFF8ED66F.toInt(), 0xFFB99AFF.toInt(), 0xFFFFC56B.toInt())
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = AppUi.dp(this@MainActivity, 19).toFloat()
+        }
+        outer.background = gradient
+        val inner = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = AppUi.dp(this@MainActivity, 17).toFloat()
+                setColor(AppUi.surface)
+            }
+        }
+        val label = AppUi.text(this, "${status.label} $emoji", 16f, AppUi.ink, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = android.view.View.TEXT_ALIGNMENT_CENTER
+        }
+        inner.addView(label, FrameLayout.LayoutParams(-1, -1))
+        outer.addView(inner, FrameLayout.LayoutParams(-1, -1))
+        outer.minimumHeight = AppUi.dp(this, 100)
+        outer.layoutParams = LinearLayout.LayoutParams(-1, AppUi.dp(this, 100))
+
+        if (isExam) {
+            val colors = intArrayOf(0xFFFF7777.toInt(), 0xFFE85D9E.toInt(), 0xFFFFA06A.toInt(), 0xFFFF7777.toInt())
+            val evaluator = ArgbEvaluator()
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 3200L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.RESTART
+                addUpdateListener { animation ->
+                    val phase = animation.animatedValue as Float
+                    val shifted = IntArray(colors.size) { index ->
+                        val position = (index + phase * colors.size) % colors.size
+                        val from = position.toInt()
+                        val fraction = position - from
+                        evaluator.evaluate(fraction, colors[from], colors[(from + 1) % colors.size]) as Int
+                    }
+                    gradient.setColors(shifted)
+                }
+                start()
+            }
+            outer.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) = Unit
+                override fun onViewDetachedFromWindow(v: android.view.View) { animator.cancel() }
+            })
+        }
+        return outer
+    }
+
     private fun emptyDayCard(): FrameLayout {
         val outer = FrameLayout(this).apply {
             val gradient = GradientDrawable(
@@ -513,11 +575,11 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             textAlignment = android.view.View.TEXT_ALIGNMENT_CENTER
         }
-        inner.addView(message, FrameLayout.LayoutParams(-1, AppUi.dp(this, 88)))
+        inner.addView(message, FrameLayout.LayoutParams(-1, AppUi.dp(this, 100)))
         outer.addView(inner, FrameLayout.LayoutParams(-1, -1))
         return outer.apply {
-            minimumHeight = AppUi.dp(this@MainActivity, 92)
-            layoutParams = LinearLayout.LayoutParams(-1, AppUi.dp(this@MainActivity, 92))
+            minimumHeight = AppUi.dp(this@MainActivity, 100)
+            layoutParams = LinearLayout.LayoutParams(-1, AppUi.dp(this@MainActivity, 100))
         }
     }
 
@@ -528,11 +590,20 @@ class MainActivity : AppCompatActivity() {
             imageTintList = android.content.res.ColorStateList.valueOf(AppUi.accent)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(AppUi.dp(this@MainActivity, iconPaddingDp), AppUi.dp(this@MainActivity, iconPaddingDp), AppUi.dp(this@MainActivity, iconPaddingDp), AppUi.dp(this@MainActivity, iconPaddingDp))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(AppUi.surface)
-                setStroke(AppUi.dp(this@MainActivity, 1), AppUi.outline)
-            }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(
+                    android.graphics.Color.argb(45, 255, 255, 255)
+                ),
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(AppUi.surface)
+                    setStroke(AppUi.dp(this@MainActivity, 1), AppUi.outline)
+                },
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(android.graphics.Color.WHITE)
+                }
+            )
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
@@ -587,17 +658,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun lessonCard(lesson: Lesson, isCurrent: Boolean): MaterialCardView {
         val cardContent = AppUi.row(this).apply {
-            setPadding(AppUi.dp(this@MainActivity, 14), AppUi.dp(this@MainActivity, 13), AppUi.dp(this@MainActivity, 14), AppUi.dp(this@MainActivity, 13))
+            setPadding(AppUi.dp(this@MainActivity, 14), AppUi.dp(this@MainActivity, 14), AppUi.dp(this@MainActivity, 14), AppUi.dp(this@MainActivity, 14))
         }
         val timeColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        timeColumn.addView(AppUi.text(this, timeFormatter.format(Instant.ofEpochMilli(lesson.start).atZone(zone)), 13f, AppUi.muted, true))
-        timeColumn.addView(AppUi.spacer(this, 4))
+        timeColumn.addView(AppUi.text(this, timeFormatter.format(Instant.ofEpochMilli(lesson.start).atZone(zone)), 12f, AppUi.muted))
+        timeColumn.addView(AppUi.spacer(this, 8))
         timeColumn.addView(AppUi.text(this, timeFormatter.format(Instant.ofEpochMilli(lesson.end).atZone(zone)), 12f, AppUi.muted))
         cardContent.addView(timeColumn, LinearLayout.LayoutParams(AppUi.dp(this, 58), -2))
         val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         details.addView(AppUi.text(this, lesson.title, 14f, AppUi.ink, true))
-        details.addView(AppUi.spacer(this, 3))
-        details.addView(AppUi.text(this, LessonText.room(lesson.room), 11f, AppUi.muted))
+        details.addView(AppUi.spacer(this, 8))
+        details.addView(AppUi.text(this, LessonText.room(lesson.room, lesson.subgroup), 11f, AppUi.muted))
         cardContent.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
         if (isCurrent) {
             val tag = AppUi.text(this, "СЕЙЧАС", 9f, AppUi.accent, true).apply {

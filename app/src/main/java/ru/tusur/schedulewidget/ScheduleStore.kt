@@ -11,6 +11,10 @@ object ScheduleStore {
     private const val KEY_ITEMS = "items"
     private const val KEY_UPDATED = "updated"
     private const val KEY_ERROR = "error"
+    private const val KEY_DAY_STATUSES = "day_statuses"
+    private const val KEY_DAY_STATUSES_UPDATED = "day_statuses_updated"
+    private const val KEY_DAY_STATUS_PARSER_VERSION = "day_status_parser_version"
+    const val DAY_STATUS_PARSER_VERSION = 2
     private const val KEY_GROUP_NAME = "group_name"
     private const val KEY_GROUP_FACULTY = "group_faculty"
     private const val KEY_GROUP_PATH = "group_path"
@@ -32,6 +36,7 @@ object ScheduleStore {
                 put("teacher", lesson.teacher)
                 put("note", lesson.note)
                 put("type", lesson.type)
+                put("subgroup", lesson.subgroup)
             })
         }
         cache(context).edit()
@@ -54,7 +59,8 @@ object ScheduleStore {
                     room = item.optString("room"),
                     teacher = item.optString("teacher"),
                     note = item.optString("note"),
-                    type = item.optString("type", "other")
+                    type = item.optString("type", "other"),
+                    subgroup = item.optString("subgroup", "")
                 )
             }.sortedBy { it.start }
         } catch (_: Exception) {
@@ -62,8 +68,54 @@ object ScheduleStore {
         }
     }
 
+    fun saveDayStatuses(context: Context, statuses: List<ScheduleDayStatus>) {
+        val array = JSONArray()
+        statuses.sortedBy { it.date }.forEach { status ->
+            array.put(JSONObject().apply {
+                put("date", status.date.toString())
+                put("label", status.label)
+                put("type", status.type)
+            })
+        }
+        cache(context).edit()
+            .putString(KEY_DAY_STATUSES, array.toString())
+            .putLong(KEY_DAY_STATUSES_UPDATED, System.currentTimeMillis())
+            .putInt(KEY_DAY_STATUS_PARSER_VERSION, DAY_STATUS_PARSER_VERSION)
+            .apply()
+    }
+
+    fun loadDayStatuses(context: Context): List<ScheduleDayStatus> {
+        val raw = cache(context).getString(KEY_DAY_STATUSES, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull()
+                    ?: return@mapNotNull null
+                val label = item.optString("label").takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val type = item.optString("type").takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                ScheduleDayStatus(date, label, type)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun dayStatusesUpdatedAt(context: Context): Long =
+        cache(context).getLong(KEY_DAY_STATUSES_UPDATED, 0L)
+
+    fun dayStatusParserVersion(context: Context): Int =
+        cache(context).getInt(KEY_DAY_STATUS_PARSER_VERSION, 0)
+
     fun clearSchedule(context: Context) {
-        cache(context).edit().remove(KEY_ITEMS).remove(KEY_UPDATED).remove(KEY_ERROR).apply()
+        cache(context).edit()
+            .remove(KEY_ITEMS)
+            .remove(KEY_UPDATED)
+            .remove(KEY_ERROR)
+            .remove(KEY_DAY_STATUSES)
+            .remove(KEY_DAY_STATUSES_UPDATED)
+            .remove(KEY_DAY_STATUS_PARSER_VERSION)
+            .apply()
     }
 
     fun updatedAt(context: Context): Long = cache(context).getLong(KEY_UPDATED, 0L)

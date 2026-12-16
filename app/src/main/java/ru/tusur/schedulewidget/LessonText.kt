@@ -2,12 +2,12 @@ package ru.tusur.schedulewidget
 
 object LessonText {
     /** Normalizes TUSUR room notation for a readable student-facing label. */
-    fun room(raw: String): String {
-        if (raw.isBlank()) return "Аудитория не указана"
+    fun room(raw: String, subgroup: String = ""): String {
+        if (raw.isBlank()) return subgroupSuffix(subgroup).let { "Аудитория не указана$it" }
         val parts = raw.replace('\n', ',').split(Regex("\\s*[,;]\\s*"))
             .map { it.trim() }.filter { it.isNotBlank() }
-        if (parts.isEmpty()) return "Аудитория не указана"
-        return parts.joinToString(" · ") { part ->
+        if (parts.isEmpty()) return "Аудитория не указана${subgroupSuffix(subgroup)}"
+        val formatted = parts.joinToString(" · ") { part ->
             val match = Regex("(?i)^([\\p{L}]+\\.?)\\s*(\\d+[\\p{L}]?)$").matchEntire(part)
             if (match != null) {
                 val rawPrefix = match.groupValues[1].trimEnd('.')
@@ -21,11 +21,12 @@ object LessonText {
                 if (numberOnly != null) "${part} кабинет" else part
             }
         }
+        return formatted + subgroupSuffix(subgroup)
     }
 
     /** Compact label for narrow widget cards while preserving the building prefix. */
-    fun compactRoom(raw: String): String {
-        if (raw.isBlank()) return "каб. —"
+    fun compactRoom(raw: String, subgroup: String = ""): String {
+        if (raw.isBlank()) return "каб. —${subgroupSuffix(subgroup)}"
 
         val roomPattern = Regex(
             "(?i)^\\s*([\\p{L}][\\p{L}.-]*)?\\s*(\\d+[\\p{L}]?)\\s*(?:кабинет|каб\\.?)?\\s*$"
@@ -65,13 +66,17 @@ object LessonText {
 
         if (roomsByBuilding.isEmpty()) {
             // Unknown location formats are kept intact instead of stripping useful context.
-            return room(raw)
+            return room(raw, subgroup)
         }
 
-        return roomsByBuilding.entries.joinToString(" · ") { (building, numbers) ->
+        val formatted = roomsByBuilding.entries.joinToString(" · ") { (building, numbers) ->
             val roomNumbers = numbers.joinToString("; ")
             if (building.isBlank()) "$roomNumbers каб." else "$building $roomNumbers каб."
         }
+        return formatted + subgroupSuffix(subgroup)
     }
+
+    private fun subgroupSuffix(subgroup: String): String =
+        subgroup.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
 
 }
