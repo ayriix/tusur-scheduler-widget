@@ -514,6 +514,7 @@ class AppearanceActivity : AppCompatActivity() {
         ).apply {
             text = "Изменить"
             isAllCaps = false
+            isSingleLine = true
             insetTop = 0
             insetBottom = 0
             setTextColor(AppUi.accent)
@@ -535,9 +536,8 @@ class AppearanceActivity : AppCompatActivity() {
         inner.addView(
             pick,
             LinearLayout.LayoutParams(
-                0,
-                AppUi.dp(this, 44),
-                0.65f
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                AppUi.dp(this, 44)
             )
         )
 

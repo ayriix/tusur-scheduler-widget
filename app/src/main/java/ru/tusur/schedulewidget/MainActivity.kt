@@ -497,18 +497,38 @@ class MainActivity : AppCompatActivity() {
             ScheduleDayStatus.EXAM_SESSION -> "😰"
             else -> ""
         }
+        val colors = if (isExam) {
+            intArrayOf(
+                0xFFFF7777.toInt(),
+                0xFFE85D9E.toInt(),
+                0xFFFFA06A.toInt(),
+                0xFFFF7777.toInt()
+            )
+        } else {
+            intArrayOf(
+                0xFF72D6D0.toInt(),
+                0xFF8ED66F.toInt(),
+                0xFFB99AFF.toInt(),
+                0xFFFFC56B.toInt()
+            )
+        }
         val outer = FrameLayout(this).apply {
-            setPadding(AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2))
+            setPadding(
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2)
+            )
         }
         val gradient = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            if (isExam) intArrayOf(0xFFFF7777.toInt(), 0xFFE85D9E.toInt(), 0xFFFFA06A.toInt(), 0xFFFF7777.toInt())
-            else intArrayOf(0xFF72D6D0.toInt(), 0xFF8ED66F.toInt(), 0xFFB99AFF.toInt(), 0xFFFFC56B.toInt())
+            colors
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = AppUi.dp(this@MainActivity, 19).toFloat()
         }
         outer.background = gradient
+
         val inner = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -525,44 +545,33 @@ class MainActivity : AppCompatActivity() {
         outer.minimumHeight = AppUi.dp(this, 100)
         outer.layoutParams = LinearLayout.LayoutParams(-1, AppUi.dp(this, 100))
 
-        if (isExam) {
-            val colors = intArrayOf(0xFFFF7777.toInt(), 0xFFE85D9E.toInt(), 0xFFFFA06A.toInt(), 0xFFFF7777.toInt())
-            val evaluator = ArgbEvaluator()
-            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 3200L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.RESTART
-                addUpdateListener { animation ->
-                    val phase = animation.animatedValue as Float
-                    val shifted = IntArray(colors.size) { index ->
-                        val position = (index + phase * colors.size) % colors.size
-                        val from = position.toInt()
-                        val fraction = position - from
-                        evaluator.evaluate(fraction, colors[from], colors[(from + 1) % colors.size]) as Int
-                    }
-                    gradient.setColors(shifted)
-                }
-                start()
-            }
-            outer.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: android.view.View) = Unit
-                override fun onViewDetachedFromWindow(v: android.view.View) { animator.cancel() }
-            })
-        }
+        animateGradient(outer, gradient, colors)
         return outer
     }
 
     private fun emptyDayCard(): FrameLayout {
+        val colors = intArrayOf(
+            0xFF72D6D0.toInt(),
+            0xFF8ED66F.toInt(),
+            0xFFB99AFF.toInt(),
+            0xFFFFC56B.toInt()
+        )
+        val gradient = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            colors
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = AppUi.dp(this@MainActivity, 19).toFloat()
+        }
+
         val outer = FrameLayout(this).apply {
-            val gradient = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF72D6D0.toInt(), 0xFF8ED66F.toInt(), 0xFFB99AFF.toInt(), 0xFFFFC56B.toInt())
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = AppUi.dp(this@MainActivity, 19).toFloat()
-            }
             background = gradient
-            setPadding(AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2), AppUi.dp(this@MainActivity, 2))
+            setPadding(
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2),
+                AppUi.dp(this@MainActivity, 2)
+            )
         }
         val inner = FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -577,9 +586,54 @@ class MainActivity : AppCompatActivity() {
         }
         inner.addView(message, FrameLayout.LayoutParams(-1, AppUi.dp(this, 100)))
         outer.addView(inner, FrameLayout.LayoutParams(-1, -1))
+
+        animateGradient(outer, gradient, colors)
         return outer.apply {
             minimumHeight = AppUi.dp(this@MainActivity, 100)
             layoutParams = LinearLayout.LayoutParams(-1, AppUi.dp(this@MainActivity, 100))
+        }
+    }
+
+    private fun animateGradient(
+        target: android.view.View,
+        gradient: GradientDrawable,
+        colors: IntArray
+    ) {
+        val evaluator = ArgbEvaluator()
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3200L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            addUpdateListener { animation ->
+                val phase = animation.animatedValue as Float
+                val shifted = IntArray(colors.size) { index ->
+                    val position = (index + phase * colors.size) % colors.size
+                    val from = position.toInt()
+                    val fraction = position - from
+                    evaluator.evaluate(
+                        fraction,
+                        colors[from],
+                        colors[(from + 1) % colors.size]
+                    ) as Int
+                }
+                gradient.setColors(shifted)
+            }
+        }
+
+        target.addOnAttachStateChangeListener(
+            object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) {
+                    if (!animator.isRunning) animator.start()
+                }
+
+                override fun onViewDetachedFromWindow(v: android.view.View) {
+                    animator.cancel()
+                }
+            }
+        )
+
+        if (target.isAttachedToWindow && !animator.isRunning) {
+            animator.start()
         }
     }
 
